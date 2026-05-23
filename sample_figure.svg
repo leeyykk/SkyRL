@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="620" viewBox="0 0 1420 620">
+  <rect x="0" y="0" width="1420" height="620" fill="#fff"/>
+  <style>
+    text { font-family: Tahoma, Arial, Helvetica, sans-serif; fill: #111; }
+    .axis-label { font-size: 18px; font-weight: 700; }
+    .tick { font-size: 13px; }
+    .step { font-size: 15px; font-weight: 700; }
+    .legend { font-size: 13px; }
+    .total { font-size: 12px; font-weight: 700; }
+    .frame { fill: #fff; stroke: #000; stroke-width: 1.2; }
+    .grid { stroke: #000; stroke-width: 0.9; stroke-dasharray: 8 5; opacity: 0.65; }
+    .bar { stroke: #000; stroke-width: 1.1; }
+    .container { fill: #E45756; }
+    .rollout { fill: #4C78A8; }
+    .oldlp { fill: #72B7B2; }
+    .ref { fill: #54A24B; }
+    .actor { fill: #F58518; }
+  </style>
+
+  <!-- Plot area: graph-only timing timeline -->
+  <rect x="155" y="80" width="1255" height="455" class="frame"/>
+
+  <!-- Legend -->
+  <rect x="960" y="94" width="425" height="63" fill="#fff" stroke="#000" stroke-width="1"/>
+  <rect x="978" y="109" width="11" height="11" class="bar container"/>
+  <text x="997" y="119" class="legend">Container init</text>
+  <rect x="1125" y="109" width="11" height="11" class="bar rollout"/>
+  <text x="1144" y="119" class="legend">Rollout</text>
+  <rect x="1235" y="109" width="11" height="11" class="bar oldlp"/>
+  <text x="1254" y="119" class="legend">Old log prob</text>
+  <rect x="978" y="133" width="11" height="11" class="bar ref"/>
+  <text x="997" y="143" class="legend">Ref</text>
+  <rect x="1070" y="133" width="11" height="11" class="bar actor"/>
+  <text x="1089" y="143" class="legend">Actor</text>
+
+  <!-- x-axis grid and ticks -->
+  <line x1="155.0" y1="80" x2="155.0" y2="535" class="grid"/>
+  <text x="146" y="559" class="tick">0 s</text>
+  <line x1="308.1" y1="80" x2="308.1" y2="535" class="grid"/>
+  <text x="290" y="559" class="tick">100</text>
+  <line x1="461.2" y1="80" x2="461.2" y2="535" class="grid"/>
+  <text x="443" y="559" class="tick">200</text>
+  <line x1="614.4" y1="80" x2="614.4" y2="535" class="grid"/>
+  <text x="596" y="559" class="tick">300</text>
+  <line x1="767.5" y1="80" x2="767.5" y2="535" class="grid"/>
+  <text x="749" y="559" class="tick">400</text>
+  <line x1="920.6" y1="80" x2="920.6" y2="535" class="grid"/>
+  <text x="902" y="559" class="tick">500</text>
+  <line x1="1073.8" y1="80" x2="1073.8" y2="535" class="grid"/>
+  <text x="1055" y="559" class="tick">600</text>
+  <line x1="1226.9" y1="80" x2="1226.9" y2="535" class="grid"/>
+  <text x="1208" y="559" class="tick">700</text>
+  <line x1="1380.0" y1="80" x2="1380.0" y2="535" class="grid"/>
+  <text x="1362" y="559" class="tick">800</text>
+  <text x="782.5" y="592" class="axis-label" text-anchor="middle">Elapsed Time (seconds)</text>
+
+  <!-- Step 1: total=150.7 -->
+  <text x="105" y="177" class="step">Step 1</text>
+  <rect x="155.0" y="160" width="33.4" height="26" class="bar container"/>
+  <rect x="188.4" y="160" width="162.9" height="26" class="bar rollout"/>
+  <rect x="351.3" y="160" width="3.7" height="26" class="bar oldlp"/>
+  <rect x="355.0" y="160" width="10.1" height="26" class="bar ref"/>
+  <rect x="365.2" y="160" width="20.6" height="26" class="bar actor"/>
+  <text x="394" y="177" class="total">150.7 s</text>
+
+  <!-- Step 2: total=301.3 -->
+  <text x="105" y="252" class="step">Step 2</text>
+  <rect x="155.0" y="235" width="42.6" height="26" class="bar container"/>
+  <rect x="197.6" y="235" width="404.9" height="26" class="bar rollout"/>
+  <rect x="602.5" y="235" width="2.8" height="26" class="bar oldlp"/>
+  <rect x="605.3" y="235" width="1.9" height="26" class="bar ref"/>
+  <rect x="607.2" y="235" width="9.2" height="26" class="bar actor"/>
+  <text x="625" y="252" class="total">301.3 s</text>
+
+  <!-- Step 3: total=159.6 -->
+  <text x="105" y="327" class="step">Step 3</text>
+  <rect x="155.0" y="310" width="42.5" height="26" class="bar container"/>
+  <rect x="197.5" y="310" width="188.6" height="26" class="bar rollout"/>
+  <rect x="386.1" y="310" width="2.7" height="26" class="bar oldlp"/>
+  <rect x="388.9" y="310" width="1.8" height="26" class="bar ref"/>
+  <rect x="390.7" y="310" width="8.8" height="26" class="bar actor"/>
+  <text x="408" y="327" class="total">159.6 s</text>
+
+  <!-- Step 4: total=404.0 -->
+  <text x="105" y="402" class="step">Step 4</text>
+  <rect x="155.0" y="385" width="493.5" height="26" class="bar container"/>
+  <rect x="648.5" y="385" width="111.9" height="26" class="bar rollout"/>
+  <rect x="760.3" y="385" width="2.7" height="26" class="bar oldlp"/>
+  <rect x="763.1" y="385" width="1.8" height="26" class="bar ref"/>
+  <rect x="764.9" y="385" width="8.8" height="26" class="bar actor"/>
+  <text x="782" y="402" class="total">404.0 s</text>
+
+  <!-- Step 5: total=784.1 -->
+  <text x="105" y="477" class="step">Step 5</text>
+  <rect x="155.0" y="460" width="998.8" height="26" class="bar container"/>
+  <rect x="1153.8" y="460" width="187.6" height="26" class="bar rollout"/>
+  <rect x="1341.4" y="460" width="2.9" height="26" class="bar oldlp"/>
+  <rect x="1344.3" y="460" width="2.0" height="26" class="bar ref"/>
+  <rect x="1346.3" y="460" width="9.4" height="26" class="bar actor"/>
+  <text x="1364" y="477" class="total">784.1 s</text>
+</svg>

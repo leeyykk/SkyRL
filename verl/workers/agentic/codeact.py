@@ -68,6 +68,30 @@ from .utils import process_git_patch
 DOCKER_IMAGE_PREFIX = os.environ.get('EVAL_DOCKER_IMAGE_PREFIX', 'docker.io/xingyaoww/')
 logger.info(f'Using docker image prefix: {DOCKER_IMAGE_PREFIX}')
 
+
+def _env_int(name: str, default: int) -> int:
+    raw_value = os.environ.get(name)
+    if raw_value is None:
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError:
+        logger.warning(f"Invalid integer for {name}={raw_value!r}; using {default}")
+        return default
+    return value
+
+
+def _append_agent_timing(record: Dict[str, Any]) -> None:
+    path = os.environ.get("SKYRL_AGENT_TIMING_PATH")
+    if not path:
+        return
+    record.setdefault("ts", time.time())
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, default=str) + "\n")
+    except Exception as exc:
+        logger.warning(f"Failed to write agent timing: {exc}")
+
 # this is for the tokenizer.apply_chat_template to be able to generate assistant masks directly
 # todo: this is a hack, we should find a better way to do this
 chat_template = (
@@ -394,7 +418,7 @@ class OnlineCodeActAgent(Agent):
         # Convert history events to messages
         messages += events_to_messages(
             events,
-            max_message_chars=32768,  # Default value, adjust as needed
+            max_message_chars=_env_int("SKYRL_MAX_EVENT_MESSAGE_CHARS", 32768),
             vision_is_active=False,  # Assuming vision is not active
             enable_som_visual_browsing=False,  # Assuming SOM visual browsing is not enabled
         )
@@ -428,22 +452,50 @@ class OnlineCodeActAgent(Agent):
         )
     
     async def generate(self, input_ids, sampling_params):
+        start = time.time()
         res = await self.infer_engine.async_generate(input_ids=input_ids, sampling_params=self.sampling_params)
         response_str = res["text"]
+        _append_agent_timing({
+            "phase": "agent_llm_generate",
+            "instance_id": self.instance_id,
+            "trajectory_id": self.trajectory_id,
+            "step": self.step_count,
+            "prompt_tokens": len(input_ids),
+            "elapsed_s": time.time() - start,
+        })
         return response_str
 
 
     async def step(self, state: State) -> Action:
         """Generate a response using batched infer."""
+        turn_start = time.time()
         self.step_count += 1
         print(f"instance id {self.instance_id}, trajectory {self.trajectory_id}, step {self.step_count}")
         if self.pending_actions:
-            return self.pending_actions.popleft()
+            action = self.pending_actions.popleft()
+            _append_agent_timing({
+                "phase": "agent_turn",
+                "instance_id": self.instance_id,
+                "trajectory_id": self.trajectory_id,
+                "step": self.step_count,
+                "action_type": type(action).__name__,
+                "elapsed_s": time.time() - turn_start,
+            })
+            return action
 
         # if we're done, go back
         latest_user_message = state.get_last_user_message()
         if latest_user_message and latest_user_message.content.strip() == '/exit':
-            return AgentFinishAction()
+            action = AgentFinishAction()
+            _append_agent_timing({
+                "phase": "agent_turn",
+                "instance_id": self.instance_id,
+                "trajectory_id": self.trajectory_id,
+                "step": self.step_count,
+                "action_type": type(action).__name__,
+                "elapsed_s": time.time() - turn_start,
+            })
+            return action
 
         # prepare what we want to send to the LLM
         messages = self._get_messages(state)
@@ -508,9 +560,19 @@ class OnlineCodeActAgent(Agent):
         # Return the first pending action
         if not self.pending_actions:
             # Fallback in case of empty actions
-            return AgentFinishAction()
+            action = AgentFinishAction()
+        else:
+            action = self.pending_actions.popleft()
             
-        return self.pending_actions.popleft()
+        _append_agent_timing({
+            "phase": "agent_turn",
+            "instance_id": self.instance_id,
+            "trajectory_id": self.trajectory_id,
+            "step": self.step_count,
+            "action_type": type(action).__name__,
+            "elapsed_s": time.time() - turn_start,
+        })
+        return action
     
     def get_final_messages(self, state: State) -> List[Message]:
         """Get the final messages for this agent."""
@@ -867,15 +929,31 @@ class CodeActAgentGroup:
             agent.config = app_config
             
             # Create runtime
+            runtime_init_start = time.time()
+            phase_start = time.time()
             runtime = create_runtime(app_config)
+            runtime_create_client_s = time.time() - phase_start
             
             # Connect runtime
+            phase_start = time.time()
             await runtime.connect()
+            runtime_connect_s = time.time() - phase_start
             
             # Initialize runtime
             from .utils import initialize_runtime, get_instruction
             # initialize_runtime(runtime, instance)
+            phase_start = time.time()
             await call_sync_from_async(initialize_runtime, runtime, instance)
+            runtime_initialize_commands_s = time.time() - phase_start
+            _append_agent_timing({
+                "phase": "runtime_init_total",
+                "instance_id": instance_id,
+                "trajectory_id": trajectory_id,
+                "runtime_create_client": runtime_create_client_s,
+                "runtime_connect": runtime_connect_s,
+                "runtime_initialize_commands": runtime_initialize_commands_s,
+                "elapsed_s": time.time() - runtime_init_start,
+            })
             
             # Store the runtime and instruction
             agent.runtime = runtime
@@ -1183,7 +1261,7 @@ class CodeActAgentGroup:
         # Fill the initialization queue
         for trajectory_id in range(self.num_trajectories):
             for batch_idx in range(total_instances):
-                await init_queue.put((batch_idx, trajectory_id))
+                await init_queue.put((batch_idx, trajectory_id, time.time()))
         
         # Track active tasks
         active_init_tasks = set()
@@ -1194,11 +1272,17 @@ class CodeActAgentGroup:
         needed_eval_tasks = self.num_trajectories * total_instances
         
         # Helper function to initialize runtime
-        import time
         async def initialize_one_runtime():
             start_time = time.time()
-            batch_idx, trajectory_id = await init_queue.get()
+            batch_idx, trajectory_id, queued_at = await init_queue.get()
             instance_id = self.batch[batch_idx].non_tensor_batch['instance']['instance_id']
+            queue_wait_s = time.time() - queued_at
+            _append_agent_timing({
+                "phase": "queue_wait",
+                "instance_id": instance_id,
+                "trajectory_id": trajectory_id,
+                "elapsed_s": queue_wait_s,
+            })
             try:
                 logger.info(f"Initializing runtime for instance {instance_id}, trajectory {trajectory_id}")
                 await self._initialize_runtime_for_agent(batch_idx, trajectory_id)

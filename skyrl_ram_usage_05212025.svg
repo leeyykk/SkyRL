@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="520" viewBox="0 0 980 520">
+<rect x="0" y="0" width="100%" height="100%" fill="white"/>
+<text x="490.00" y="27.00" font-family="Tahoma, Arial, sans-serif" font-size="17" text-anchor="middle" font-weight="bold" font-style="" fill="#222">Host RAM During SkyRL/OpenHands Run</text>
+<rect x="85" y="52" width="725" height="398" fill="white" stroke="#333" stroke-width="1"/>
+<line x1="85.00" y1="450.00" x2="810.00" y2="450.00" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="454.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">110</text>
+<line x1="85.00" y1="370.40" x2="810.00" y2="370.40" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="374.40" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">136</text>
+<line x1="85.00" y1="290.80" x2="810.00" y2="290.80" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="294.80" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">162</text>
+<line x1="85.00" y1="211.20" x2="810.00" y2="211.20" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="215.20" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">188</text>
+<line x1="85.00" y1="131.60" x2="810.00" y2="131.60" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="135.60" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">214</text>
+<line x1="85.00" y1="52.00" x2="810.00" y2="52.00" stroke="#dddddd" stroke-width="1"/>
+<text x="75.00" y="56.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">240</text>
+<line x1="85.00" y1="52.00" x2="85.00" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="85.00" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">0</text>
+<line x1="188.57" y1="52.00" x2="188.57" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="188.57" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">83</text>
+<line x1="292.14" y1="52.00" x2="292.14" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="292.14" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">165</text>
+<line x1="395.71" y1="52.00" x2="395.71" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="395.71" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">248</text>
+<line x1="499.29" y1="52.00" x2="499.29" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="499.29" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">331</text>
+<line x1="602.86" y1="52.00" x2="602.86" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="602.86" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">414</text>
+<line x1="706.43" y1="52.00" x2="706.43" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="706.43" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">496</text>
+<line x1="810.00" y1="52.00" x2="810.00" y2="450.00" stroke="#eeeeee" stroke-width="1"/>
+<text x="810.00" y="470.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="normal" font-style="" fill="#222">579</text>
+<polyline points="85.00,88.74 91.26,88.74 97.52,88.74 103.78,107.11 110.04,107.11 116.30,107.11 123.82,107.11 130.08,107.11 136.34,107.11 142.60,107.11 148.86,110.17 155.12,110.17 162.63,110.17 168.89,113.23 175.16,149.97 181.42,229.57 187.68,143.85 193.94,146.91 201.45,153.03 207.71,156.09 213.97,156.09 220.23,171.40 226.49,192.83 232.75,223.45 240.27,226.51 246.53,226.51 252.79,226.51 259.05,226.51 265.31,226.51 271.57,229.57 279.08,226.51 285.35,226.51 291.61,226.51 297.87,226.51 304.13,226.51 310.39,226.51 317.90,226.51 324.16,223.45 330.42,226.51 336.68,226.51 342.94,229.57 349.21,223.45 356.72,223.45 362.98,254.06 369.24,260.18 375.50,303.05 381.76,388.77 388.02,407.14 394.28,391.83 401.80,391.83 408.06,391.83 414.32,391.83 420.58,391.83 426.84,391.83 433.10,391.83 440.61,391.83 446.87,391.83 453.13,391.83 459.40,388.77 465.66,388.77 473.17,388.77 479.43,388.77 485.69,388.77 491.95,388.77 498.21,391.83 505.73,388.77 511.99,388.77 518.25,391.83 524.51,391.83 530.77,391.83 538.28,391.83 544.54,391.83 550.80,391.83 557.06,391.83 563.32,391.83 569.59,391.83 577.10,388.77 583.36,391.83 589.62,391.83 595.88,388.77 602.14,388.77 609.65,391.83 615.92,388.77 622.18,391.83 628.44,391.83 634.70,391.83 640.96,391.83 648.47,391.83 654.73,394.89 660.99,391.83 667.25,385.71 673.51,385.71 679.78,407.14 687.29,391.83 693.55,391.83 699.81,391.83 706.07,394.89 712.33,394.89 718.59,394.89 726.11,394.89 732.37,394.89 738.63,394.89 744.89,394.89 751.15,391.83 757.41,391.83 764.92,391.83 771.18,391.83 777.44,394.89 783.70,394.89 789.97,391.83 796.23,394.89 803.74,388.77 810.00,251.00" fill="none" stroke="#4C78A8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="85.00,419.38 810.00,419.38" fill="none" stroke="#E45756" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="85.00,55.06 91.26,55.06 97.52,55.06 103.78,73.43 110.04,73.43 116.30,73.43 123.82,73.43 130.08,73.43 136.34,73.43 142.60,73.43 148.86,76.49 155.12,76.49 162.63,76.49 168.89,79.55 175.16,116.29 181.42,195.89 187.68,110.17 193.94,113.23 201.45,119.35 207.71,122.42 213.97,122.42 220.23,137.72 226.49,159.15 232.75,189.77 240.27,192.83 246.53,192.83 252.79,192.83 259.05,192.83 265.31,192.83 271.57,195.89 279.08,192.83 285.35,192.83 291.61,192.83 297.87,192.83 304.13,192.83 310.39,192.83 317.90,192.83 324.16,189.77 330.42,192.83 336.68,192.83 342.94,195.89 349.21,189.77 356.72,189.77 362.98,220.38 369.24,226.51 375.50,269.37 381.76,355.09 388.02,373.46 394.28,358.15 401.80,358.15 408.06,358.15 414.32,358.15 420.58,358.15 426.84,358.15 433.10,358.15 440.61,358.15 446.87,358.15 453.13,358.15 459.40,355.09 465.66,355.09 473.17,355.09 479.43,355.09 485.69,355.09 491.95,355.09 498.21,358.15 505.73,355.09 511.99,355.09 518.25,358.15 524.51,358.15 530.77,358.15 538.28,358.15 544.54,358.15 550.80,358.15 557.06,358.15 563.32,358.15 569.59,358.15 577.10,355.09 583.36,358.15 589.62,358.15 595.88,355.09 602.14,355.09 609.65,358.15 615.92,355.09 622.18,358.15 628.44,358.15 634.70,358.15 640.96,358.15 648.47,358.15 654.73,361.22 660.99,358.15 667.25,352.03 673.51,352.03 679.78,373.46 687.29,358.15 693.55,358.15 699.81,358.15 706.07,361.22 712.33,361.22 718.59,361.22 726.11,361.22 732.37,361.22 738.63,361.22 744.89,361.22 751.15,358.15 757.41,358.15 764.92,358.15 771.18,358.15 777.44,361.22 783.70,361.22 789.97,358.15 796.23,361.22 803.74,355.09 810.00,217.32" fill="none" stroke="#9C755F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="447.50" y="498.00" font-family="Tahoma, Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="normal" font-style="" fill="#222">Elapsed time since run start (s)</text>
+<text x="18.00" y="251.00" font-family="Tahoma, Arial, sans-serif" font-size="13" text-anchor="middle" transform="rotate(-90 18.00 251.00)" font-weight="normal" font-style="" fill="#222">Available RAM (GiB)</text>
+<rect x="823" y="54" width="132" height="78" fill="white" stroke="#555" stroke-width="1"/>
+<line x1="835.00" y1="69.00" x2="857.00" y2="69.00" stroke="#4C78A8" stroke-width="3"/>
+<text x="865.00" y="73.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="start" font-weight="normal" font-style="" fill="#222">Available RAM</text>
+<line x1="835.00" y1="92.00" x2="857.00" y2="92.00" stroke="#E45756" stroke-width="3"/>
+<text x="865.00" y="96.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="start" font-weight="normal" font-style="" fill="#222">120 GiB guard</text>
+<line x1="835.00" y1="115.00" x2="857.00" y2="115.00" stroke="#9C755F" stroke-width="3"/>
+<text x="865.00" y="119.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="start" font-weight="normal" font-style="" fill="#222">RAM delta</text>
+<text x="806.00" y="243.00" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">end 175 GiB</text>
+<text x="806.00" y="423.14" font-family="Tahoma, Arial, sans-serif" font-size="11" text-anchor="end" font-weight="normal" font-style="" fill="#222">min 124 GiB</text>
+</svg>
