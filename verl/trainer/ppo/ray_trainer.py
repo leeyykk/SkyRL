@@ -43,6 +43,7 @@ from verl.trainer.ppo.metric_utils import compute_data_metrics, compute_througho
 from verl.utils.seqlen_balancing import get_seqlen_balanced_partitions, log_seqlen_unbalance
 from verl.utils.checkpoint.checkpoint_manager import find_latest_ckpt_path
 from verl.utils.dataset.rl_dataset import RLHFDataset, collate_fn
+from verl.utils.resource_trace import dataproto_summary, emit as trace_emit, trace_phase
 from verl.utils.tracking import ValidationGenerationsLogger
 from torch.utils.data import RandomSampler, SequentialSampler
 from torchdata.stateful_dataloader import StatefulDataLoader
@@ -945,9 +946,15 @@ class RayPPOTrainer(object):
                 is_last_step = self.global_steps >= self.total_training_steps
 
                 with _timer('step', timing_raw):
+                    trace_emit("point", "trainer_step_begin", role="trainer", extra={"global_step": self.global_steps})
                     # generate a batch
                     import inspect
-                    with _timer('gen', timing_raw):
+                    with _timer('gen', timing_raw), trace_phase(
+                        "trainer_gen",
+                        role="trainer",
+                        extra_start=lambda: {"global_step": self.global_steps, **dataproto_summary("gen_batch", gen_batch)},
+                        extra_end=lambda: {"global_step": self.global_steps},
+                    ):
                         if self.actor_wg is not self.rollout_wg:
                             # for syncing params
                             self.actor_wg.execute_all_async("generate_sequences", gen_batch)
@@ -986,13 +993,23 @@ class RayPPOTrainer(object):
                     batch.meta_info['global_token_num'] = torch.sum(batch.batch['attention_mask'], dim=-1).tolist()
 
                     # recompute old_log_probs
-                    with _timer('old_log_prob', timing_raw):
+                    with _timer('old_log_prob', timing_raw), trace_phase(
+                        "trainer_old_log_prob",
+                        role="trainer",
+                        extra_start=lambda: {"global_step": self.global_steps, **dataproto_summary("batch", batch)},
+                        extra_end=lambda: {"global_step": self.global_steps},
+                    ):
                         old_log_prob = self.actor_wg.compute_log_prob(batch)
                         batch = batch.union(old_log_prob)
 
                     if self.use_reference_policy:
                         # compute reference log_prob
-                        with _timer('ref', timing_raw):
+                        with _timer('ref', timing_raw), trace_phase(
+                            "trainer_ref_log_prob",
+                            role="trainer",
+                            extra_start=lambda: {"global_step": self.global_steps, **dataproto_summary("batch", batch)},
+                            extra_end=lambda: {"global_step": self.global_steps},
+                        ):
                             ref_log_prob = self.ref_policy_wg.compute_ref_log_prob(batch)
                             batch = batch.union(ref_log_prob)
 
@@ -1002,7 +1019,12 @@ class RayPPOTrainer(object):
                             values = self.critic_wg.compute_values(batch)
                             batch = batch.union(values)
 
-                    with _timer('adv', timing_raw):
+                    with _timer('adv', timing_raw), trace_phase(
+                        "trainer_adv",
+                        role="trainer",
+                        extra_start=lambda: {"global_step": self.global_steps, **dataproto_summary("batch", batch)},
+                        extra_end=lambda: {"global_step": self.global_steps, **dataproto_summary("batch", batch)},
+                    ):
                         # compute scores. Support both model and function-based.
                         # We first compute the scores using reward model. Then, we call reward_fn to combine
                         # the results from reward model and rule-based results.
@@ -1047,7 +1069,12 @@ class RayPPOTrainer(object):
                     # implement critic warmup
                     if self.config.trainer.critic_warmup <= self.global_steps:
                         # update actor
-                        with _timer('update_actor', timing_raw):
+                        with _timer('update_actor', timing_raw), trace_phase(
+                            "trainer_update_actor",
+                            role="trainer",
+                            extra_start=lambda: {"global_step": self.global_steps, **dataproto_summary("batch", batch)},
+                            extra_end=lambda: {"global_step": self.global_steps},
+                        ):
                             actor_output = self.actor_wg.update_actor(batch)
                         actor_output_metrics = reduce_metrics(actor_output.meta_info['metrics'])
                         metrics.update(actor_output_metrics)

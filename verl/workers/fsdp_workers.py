@@ -36,6 +36,12 @@ from verl.utils.fsdp_utils import offload_fsdp_optimizer, offload_fsdp_model_to_
     load_fsdp_model_to_gpu
 from verl.utils.import_utils import import_external_libs
 from verl.utils.model import compute_position_id_with_mask
+from verl.utils.resource_trace import (
+    dataproto_summary,
+    module_parameter_summary,
+    optimizer_state_summary,
+    trace_phase,
+)
 from verl.utils.flops_counter import FlopsCounter
 from verl.utils.checkpoint.fsdp_checkpoint_manager import FSDPCheckpointManager
 from verl.workers.agentic.fsdp_sgl import FSDPSGLShardingManager
@@ -484,43 +490,75 @@ class ActorRolloutRefWorker(Worker):
         data = data.to(torch.cuda.current_device())
 
         assert self._is_actor
-        if self._is_offload_param:
-            load_fsdp_model_to_gpu(self.actor_module_fsdp)
-        if self._is_offload_optimizer:
-            load_fsdp_optimizer(optimizer=self.actor_optimizer, device_id=torch.cuda.current_device())
+        with trace_phase(
+            "worker_update_actor_total",
+            role=self.role,
+            extra_start=lambda: {
+                **dataproto_summary("input", data),
+                **module_parameter_summary("actor", self.actor_module_fsdp),
+                **optimizer_state_summary("actor", self.actor_optimizer),
+            },
+            extra_end=lambda: {
+                **module_parameter_summary("actor", self.actor_module_fsdp),
+                **optimizer_state_summary("actor", self.actor_optimizer),
+            },
+            sync_cuda=True,
+            reset_peak=True,
+        ):
+            if self._is_offload_param:
+                with trace_phase("worker_update_actor_load_params", role=self.role, sync_cuda=True):
+                    load_fsdp_model_to_gpu(self.actor_module_fsdp)
+            if self._is_offload_optimizer:
+                with trace_phase("worker_update_actor_load_optimizer", role=self.role, sync_cuda=True):
+                    load_fsdp_optimizer(optimizer=self.actor_optimizer, device_id=torch.cuda.current_device())
 
-        log_gpu_memory_usage('Before update policy', logger=logger)
+            log_gpu_memory_usage('Before update policy', logger=logger)
 
-        with self.ulysses_sharding_manager:
-            data = self.ulysses_sharding_manager.preprocess_data(data=data)
-            # perform training
-            with Timer(name='update_policy', logger=None) as timer:
-                metrics = self.actor.update_policy(data=data)
-            delta_time = timer.last
-            global_num_tokens = data.meta_info['global_token_num']
-            estimated_flops, promised_flops = self.flops_counter.estimate_flops(global_num_tokens, delta_time)
-            metrics[
-                'perf/mfu/actor'] = estimated_flops * self.config.actor.ppo_epochs / promised_flops / self.world_size
-            metrics['perf/max_memory_allocated_gb'] = torch.cuda.max_memory_allocated() / (1024**3)
-            metrics['perf/max_memory_reserved_gb'] = torch.cuda.max_memory_reserved() / (1024**3)
-            metrics['perf/cpu_memory_used_gb'] = psutil.virtual_memory().used / (1024**3)
+            with self.ulysses_sharding_manager:
+                with trace_phase("worker_update_actor_preprocess", role=self.role, sync_cuda=True):
+                    data = self.ulysses_sharding_manager.preprocess_data(data=data)
+                # perform training
+                with Timer(name='update_policy', logger=None) as timer, trace_phase(
+                    "worker_update_policy",
+                    role=self.role,
+                    extra_start=lambda: dataproto_summary("train_batch", data),
+                    extra_end=lambda: {
+                        **dataproto_summary("train_batch", data),
+                        **module_parameter_summary("actor", self.actor_module_fsdp),
+                        **optimizer_state_summary("actor", self.actor_optimizer),
+                    },
+                    sync_cuda=True,
+                    reset_peak=True,
+                ):
+                    metrics = self.actor.update_policy(data=data)
+                delta_time = timer.last
+                global_num_tokens = data.meta_info['global_token_num']
+                estimated_flops, promised_flops = self.flops_counter.estimate_flops(global_num_tokens, delta_time)
+                metrics[
+                    'perf/mfu/actor'] = estimated_flops * self.config.actor.ppo_epochs / promised_flops / self.world_size
+                metrics['perf/max_memory_allocated_gb'] = torch.cuda.max_memory_allocated() / (1024**3)
+                metrics['perf/max_memory_reserved_gb'] = torch.cuda.max_memory_reserved() / (1024**3)
+                metrics['perf/cpu_memory_used_gb'] = psutil.virtual_memory().used / (1024**3)
 
-            self.actor_lr_scheduler.step()
-            lr = self.actor_lr_scheduler.get_last_lr()[0]
-            metrics['actor/lr'] = lr
+                self.actor_lr_scheduler.step()
+                lr = self.actor_lr_scheduler.get_last_lr()[0]
+                metrics['actor/lr'] = lr
 
-            log_gpu_memory_usage('After update policy', logger=logger)
+                log_gpu_memory_usage('After update policy', logger=logger)
 
-            # TODO: here, we should return all metrics
-            output = DataProto(meta_info={'metrics': metrics})
+                # TODO: here, we should return all metrics
+                output = DataProto(meta_info={'metrics': metrics})
 
-            output = self.ulysses_sharding_manager.postprocess_data(data=output)
-            output = output.to('cpu')
+                with trace_phase("worker_update_actor_postprocess", role=self.role, sync_cuda=True):
+                    output = self.ulysses_sharding_manager.postprocess_data(data=output)
+                    output = output.to('cpu')
 
-        if self._is_offload_param:
-            offload_fsdp_model_to_cpu(self.actor_module_fsdp)
-        if self._is_offload_optimizer:
-            offload_fsdp_optimizer(optimizer=self.actor_optimizer)
+            if self._is_offload_param:
+                with trace_phase("worker_update_actor_offload_params", role=self.role, sync_cuda=True):
+                    offload_fsdp_model_to_cpu(self.actor_module_fsdp)
+            if self._is_offload_optimizer:
+                with trace_phase("worker_update_actor_offload_optimizer", role=self.role, sync_cuda=True):
+                    offload_fsdp_optimizer(optimizer=self.actor_optimizer)
 
         return output
 
@@ -528,104 +566,170 @@ class ActorRolloutRefWorker(Worker):
     def generate_sequences(self, prompts: DataProto):
         prompts = prompts.to(torch.cuda.current_device())
 
-        if self._is_actor and not self._is_rollout:
-            with self.rollout_sharding_manager:
-                pass
-            return
+        with trace_phase(
+            "worker_generate_sequences_total",
+            role=self.role,
+            extra_start=lambda: {
+                **dataproto_summary("prompts", prompts),
+                **module_parameter_summary("actor", self.actor_module_fsdp),
+            },
+            extra_end=lambda: module_parameter_summary("actor", self.actor_module_fsdp),
+            sync_cuda=True,
+            reset_peak=True,
+        ):
+            if self._is_actor and not self._is_rollout:
+                with self.rollout_sharding_manager:
+                    pass
+                return
 
-        assert self._is_rollout
-        if self._is_offload_param:
-            load_fsdp_model_to_gpu(self.actor_module_fsdp)
-
-        meta_info = {
-            'eos_token_id':
-                self.generation_config.eos_token_id
-                if self.generation_config is not None else self.tokenizer.eos_token_id,
-            'pad_token_id':
-                self.generation_config.pad_token_id
-                if self.generation_config is not None else self.tokenizer.pad_token_id,
-        }
-        prompts.meta_info.update(meta_info)
-        with self.rollout_sharding_manager:
-
-            # after parameters sync with rollout, offload actor model to CPU
+            assert self._is_rollout
             if self._is_offload_param:
-                offload_fsdp_model_to_cpu(self.actor_module_fsdp)
-            if self._is_offload_optimizer:
-                offload_fsdp_optimizer(optimizer=self.actor_optimizer)
+                with trace_phase("worker_generate_load_actor_params", role=self.role, sync_cuda=True):
+                    load_fsdp_model_to_gpu(self.actor_module_fsdp)
 
-            log_gpu_memory_usage('After entering rollout sharding manager', logger=logger)
+            meta_info = {
+                'eos_token_id':
+                    self.generation_config.eos_token_id
+                    if self.generation_config is not None else self.tokenizer.eos_token_id,
+                'pad_token_id':
+                    self.generation_config.pad_token_id
+                    if self.generation_config is not None else self.tokenizer.pad_token_id,
+            }
+            prompts.meta_info.update(meta_info)
+            with self.rollout_sharding_manager:
 
-            prompts = self.rollout_sharding_manager.preprocess_data(prompts)
-            output = self.rollout.generate_sequences(prompts=prompts)
-            log_gpu_memory_usage('After rollout generation', logger=logger)
+                # after parameters sync with rollout, offload actor model to CPU
+                if self._is_offload_param:
+                    with trace_phase("worker_generate_offload_actor_params_after_sync", role=self.role, sync_cuda=True):
+                        offload_fsdp_model_to_cpu(self.actor_module_fsdp)
+                if self._is_offload_optimizer:
+                    with trace_phase("worker_generate_offload_optimizer_after_sync", role=self.role, sync_cuda=True):
+                        offload_fsdp_optimizer(optimizer=self.actor_optimizer)
 
-            output = self.rollout_sharding_manager.postprocess_data(output)
+                log_gpu_memory_usage('After entering rollout sharding manager', logger=logger)
 
-        output = output.to('cpu')
+                with trace_phase("worker_generate_preprocess", role=self.role, sync_cuda=True):
+                    prompts = self.rollout_sharding_manager.preprocess_data(prompts)
+                with trace_phase(
+                    "worker_rollout_generate",
+                    role=self.role,
+                    extra_start=lambda: dataproto_summary("prompts", prompts),
+                    extra_end=lambda: dataproto_summary("rollout_output", output),
+                    sync_cuda=True,
+                    reset_peak=True,
+                ):
+                    output = self.rollout.generate_sequences(prompts=prompts)
+                log_gpu_memory_usage('After rollout generation', logger=logger)
 
-        # clear kv cache
-        log_gpu_memory_usage('After generate_sequences', logger=logger)
+                with trace_phase("worker_generate_postprocess", role=self.role, sync_cuda=True):
+                    output = self.rollout_sharding_manager.postprocess_data(output)
+
+            output = output.to('cpu')
+
+            # clear kv cache
+            log_gpu_memory_usage('After generate_sequences', logger=logger)
         return output
 
     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)
     def compute_log_prob(self, data: DataProto):
         assert self._is_actor
-        if self._is_offload_param:
-            load_fsdp_model_to_gpu(self.actor_module_fsdp)
+        with trace_phase(
+            "worker_compute_old_log_prob_total",
+            role=self.role,
+            extra_start=lambda: {
+                **dataproto_summary("input", data),
+                **module_parameter_summary("actor", self.actor_module_fsdp),
+            },
+            extra_end=lambda: module_parameter_summary("actor", self.actor_module_fsdp),
+            sync_cuda=True,
+            reset_peak=True,
+        ):
+            if self._is_offload_param:
+                with trace_phase("worker_old_log_prob_load_params", role=self.role, sync_cuda=True):
+                    load_fsdp_model_to_gpu(self.actor_module_fsdp)
 
-        # Support all hardwares
-        data = data.to(torch.cuda.current_device())
-        # we should always recompute old_log_probs when it is HybridEngine
-        data.meta_info['micro_batch_size'] = self.config.rollout.log_prob_micro_batch_size_per_gpu
-        data.meta_info['max_token_len'] = self.config.rollout.log_prob_max_token_len_per_gpu
-        data.meta_info['use_dynamic_bsz'] = self.config.rollout.log_prob_use_dynamic_bsz
-        data.meta_info['temperature'] = self.config.rollout.temperature
-        # perform recompute log_prob
-        with self.ulysses_sharding_manager:
-            data = self.ulysses_sharding_manager.preprocess_data(data)
-            output = self.actor.compute_log_prob(data=data)
-            output = DataProto.from_dict(tensors={'old_log_probs': output},
-                                         meta_info={'temperature': self.config.rollout.temperature})
-            output = self.ulysses_sharding_manager.postprocess_data(output)
+            # Support all hardwares
+            data = data.to(torch.cuda.current_device())
+            # we should always recompute old_log_probs when it is HybridEngine
+            data.meta_info['micro_batch_size'] = self.config.rollout.log_prob_micro_batch_size_per_gpu
+            data.meta_info['max_token_len'] = self.config.rollout.log_prob_max_token_len_per_gpu
+            data.meta_info['use_dynamic_bsz'] = self.config.rollout.log_prob_use_dynamic_bsz
+            data.meta_info['temperature'] = self.config.rollout.temperature
+            # perform recompute log_prob
+            with self.ulysses_sharding_manager:
+                with trace_phase("worker_old_log_prob_preprocess", role=self.role, sync_cuda=True):
+                    data = self.ulysses_sharding_manager.preprocess_data(data)
+                with trace_phase(
+                    "worker_old_log_prob_forward",
+                    role=self.role,
+                    extra_start=lambda: dataproto_summary("logprob_batch", data),
+                    sync_cuda=True,
+                    reset_peak=True,
+                ):
+                    output = self.actor.compute_log_prob(data=data)
+                output = DataProto.from_dict(tensors={'old_log_probs': output},
+                                             meta_info={'temperature': self.config.rollout.temperature})
+                with trace_phase("worker_old_log_prob_postprocess", role=self.role, sync_cuda=True):
+                    output = self.ulysses_sharding_manager.postprocess_data(output)
 
-        output = output.to('cpu')
+            output = output.to('cpu')
 
-        # https://pytorch.org/docs/stable/notes/fsdp.html#fsdp-notes
-        # unshard the root FSDP module
-        if self.world_size > 1:
-            self.actor.actor_module._handle.reshard(True)
+            # https://pytorch.org/docs/stable/notes/fsdp.html#fsdp-notes
+            # unshard the root FSDP module
+            if self.world_size > 1:
+                self.actor.actor_module._handle.reshard(True)
 
-        if self._is_offload_param:
-            offload_fsdp_model_to_cpu(self.actor_module_fsdp)
+            if self._is_offload_param:
+                with trace_phase("worker_old_log_prob_offload_params", role=self.role, sync_cuda=True):
+                    offload_fsdp_model_to_cpu(self.actor_module_fsdp)
 
-        log_gpu_memory_usage('After compute_log_prob', logger=logger)
+            log_gpu_memory_usage('After compute_log_prob', logger=logger)
         return output
 
     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)
     def compute_ref_log_prob(self, data: DataProto):
         assert self._is_ref
 
-        # Support all hardwares
-        data = data.to(torch.cuda.current_device())
+        with trace_phase(
+            "worker_compute_ref_log_prob_total",
+            role=self.role,
+            extra_start=lambda: {
+                **dataproto_summary("input", data),
+                **module_parameter_summary("ref", self.ref_module_fsdp),
+            },
+            extra_end=lambda: module_parameter_summary("ref", self.ref_module_fsdp),
+            sync_cuda=True,
+            reset_peak=True,
+        ):
+            # Support all hardwares
+            data = data.to(torch.cuda.current_device())
 
-        micro_batch_size = self.config.ref.log_prob_micro_batch_size_per_gpu
-        data.meta_info['micro_batch_size'] = micro_batch_size
-        data.meta_info['temperature'] = self.config.rollout.temperature
-        data.meta_info['max_token_len'] = self.config.ref.log_prob_max_token_len_per_gpu
-        data.meta_info['use_dynamic_bsz'] = self.config.ref.log_prob_use_dynamic_bsz
-        with self.ulysses_sharding_manager:
-            data = self.ulysses_sharding_manager.preprocess_data(data)
-            output = self.ref_policy.compute_log_prob(data=data)
-            output = DataProto.from_dict(tensors={'ref_log_prob': output})
-            output = self.ulysses_sharding_manager.postprocess_data(output)
+            micro_batch_size = self.config.ref.log_prob_micro_batch_size_per_gpu
+            data.meta_info['micro_batch_size'] = micro_batch_size
+            data.meta_info['temperature'] = self.config.rollout.temperature
+            data.meta_info['max_token_len'] = self.config.ref.log_prob_max_token_len_per_gpu
+            data.meta_info['use_dynamic_bsz'] = self.config.ref.log_prob_use_dynamic_bsz
+            with self.ulysses_sharding_manager:
+                with trace_phase("worker_ref_log_prob_preprocess", role=self.role, sync_cuda=True):
+                    data = self.ulysses_sharding_manager.preprocess_data(data)
+                with trace_phase(
+                    "worker_ref_log_prob_forward",
+                    role=self.role,
+                    extra_start=lambda: dataproto_summary("ref_batch", data),
+                    sync_cuda=True,
+                    reset_peak=True,
+                ):
+                    output = self.ref_policy.compute_log_prob(data=data)
+                output = DataProto.from_dict(tensors={'ref_log_prob': output})
+                with trace_phase("worker_ref_log_prob_postprocess", role=self.role, sync_cuda=True):
+                    output = self.ulysses_sharding_manager.postprocess_data(output)
 
-        output = output.to('cpu')
+            output = output.to('cpu')
 
-        # https://pytorch.org/docs/stable/notes/fsdp.html#fsdp-notes
-        # unshard the root FSDP module
-        if self.world_size > 1:
-            self.ref_policy.actor_module._handle.reshard(True)
+            # https://pytorch.org/docs/stable/notes/fsdp.html#fsdp-notes
+            # unshard the root FSDP module
+            if self.world_size > 1:
+                self.ref_policy.actor_module._handle.reshard(True)
 
         return output
 

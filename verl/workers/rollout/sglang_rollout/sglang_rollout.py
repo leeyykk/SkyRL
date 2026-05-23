@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, List
 from omegaconf import DictConfig
 from tensordict import TensorDict
 from verl import DataProto
+from verl.utils.resource_trace import dataproto_summary, emit as trace_emit, tensor_collection_summary, trace_phase
 from verl.workers.rollout.base import BaseRollout
 from verl.utils.torch_functional import get_response_mask, pad_sequence_to_length, pad_2d_list_to_length
 from sglang.srt.entrypoints.verl_engine import VerlEngine
@@ -209,6 +210,7 @@ class SGLangRollout(BaseRollout):
         # parse idx from torch.Tensor to List[List[str]]
         for i in range(batch_size):
             idx_list.append(_pre_process_inputs(self.pad_token_id, idx[i]))
+        prompt_token_counts = [len(tokens) for tokens in idx_list]
 
         do_sample = prompts.meta_info.get("do_sample", True)
         if not do_sample:
@@ -234,19 +236,56 @@ class SGLangRollout(BaseRollout):
                 spaces_between_special_tokens=True,
             )
         # users can customize different sampling_params at different run
+        trace_emit(
+            "point",
+            "sglang_rollout_generate_request",
+            role="sglang_rollout",
+            extra={
+                **dataproto_summary("prompts", prompts),
+                "batch_size": batch_size,
+                "prompt_tokens_min": min(prompt_token_counts) if prompt_token_counts else 0,
+                "prompt_tokens_max": max(prompt_token_counts) if prompt_token_counts else 0,
+                "prompt_tokens_total": sum(prompt_token_counts),
+                "do_sample": do_sample,
+                "sampling_max_new_tokens": self.sampling_params.get("max_new_tokens"),
+                "sampling_temperature": self.sampling_params.get("temperature"),
+            },
+        )
         with self.update_sampling_params(**kwargs):
             print(f"{self.sampling_params=}")
-            output = self.inference_engine.generate(
-                prompt=None,  # because we have already convert it to prompt token id
-                sampling_params=self.sampling_params,
-                return_logprob=True,
-                input_ids=idx_list,
-            )
+            with trace_phase(
+                "sglang_inference_generate",
+                role="sglang_rollout",
+                extra_start={
+                    "batch_size": batch_size,
+                    "prompt_tokens_total": sum(prompt_token_counts),
+                    "sampling_max_new_tokens": self.sampling_params.get("max_new_tokens"),
+                    "sampling_temperature": self.sampling_params.get("temperature"),
+                },
+                sync_cuda=True,
+                reset_peak=True,
+            ):
+                output = self.inference_engine.generate(
+                    prompt=None,  # because we have already convert it to prompt token id
+                    sampling_params=self.sampling_params,
+                    return_logprob=True,
+                    input_ids=idx_list,
+                )
 
         out = _post_process_outputs(self.tokenizer, output)
 
         response = out[0].to(idx.device)
         log_probs = out[1].to(idx.device)
+        trace_emit(
+            "point",
+            "sglang_rollout_generate_response",
+            role="sglang_rollout",
+            extra={
+                **tensor_collection_summary("response", {"responses": response, "log_probs": log_probs}),
+                "response_shape": list(response.shape),
+                "log_probs_shape": list(log_probs.shape),
+            },
+        )
 
         if response.shape[1] < self.config.response_length:
             response = pad_sequence_to_length(response, self.config.response_length, self.pad_token_id)
@@ -288,6 +327,7 @@ class SGLangRollout(BaseRollout):
 
         # free cache engine
         if self.config.free_cache_engine and self.inference_engine._engine is not None:
-            self.inference_engine._engine.tokenizer_manager.flush_cache()
+            with trace_phase("sglang_flush_tokenizer_cache", role="sglang_rollout", sync_cuda=True):
+                self.inference_engine._engine.tokenizer_manager.flush_cache()
 
         return DataProto(batch=batch)

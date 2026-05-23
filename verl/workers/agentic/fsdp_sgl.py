@@ -15,6 +15,13 @@ from torch.distributed import ProcessGroup
 
 from verl import DataProto
 from verl.utils.debug import log_gpu_memory_usage
+from verl.utils.resource_trace import (
+    dataproto_summary,
+    emit as trace_emit,
+    module_parameter_summary,
+    tensor_collection_summary,
+    trace_phase,
+)
 from verl.utils.torch_functional import (broadcast_dict_tensor, allgather_dict_tensors, all_gather_dict_non_tensors,
                                          broadcast_dict_non_tensor)
 from ..sharding_manager.base import BaseShardingManager
@@ -112,7 +119,20 @@ class FSDPSGLShardingManager(BaseShardingManager):
         if "actor" in self.role:
             start = time.time()
             log_gpu_memory_usage('Before state_dict() in sharding manager memory', logger=logger)
-            st = self.module.state_dict()
+            with trace_phase(
+                "sgl_sharding_actor_state_dict",
+                role=self.role,
+                extra_start=lambda: module_parameter_summary("actor_module", self.module),
+                sync_cuda=True,
+                reset_peak=True,
+            ):
+                st = self.module.state_dict()
+            trace_emit(
+                "point",
+                "sgl_sharding_actor_state_dict_materialized",
+                role=self.role,
+                extra=tensor_collection_summary("state_dict", st),
+            )
             k, v = next(iter(st.items()))
             device = v.device
             print(f"state_dict dtype, device of {k}: {v.dtype=} {device=}")
@@ -120,25 +140,39 @@ class FSDPSGLShardingManager(BaseShardingManager):
             # print(f'Weight keys: {st.keys()}')
             target_device = torch.device("cpu") if self.exchange_size else device
             tensor_list = []
-            for k, v in tqdm(st.items()):
-                if isinstance(v, DTensor):
-                    v = v.full_tensor()
-                if local_rank == 0:
-                    v_bf16 = v.to(dtype=torch.bfloat16)
-                    v_target = v_bf16.to(device=target_device)
-                    tensor_list.append((k, v_target))
-                    del v_bf16
-                else:
-                    del v
+            with trace_phase(
+                "sgl_sharding_prepare_weight_tensors",
+                role=self.role,
+                extra_start={"target_device": str(target_device), "exchange_size": self.exchange_size},
+                sync_cuda=True,
+                reset_peak=True,
+            ):
+                for k, v in tqdm(st.items()):
+                    if isinstance(v, DTensor):
+                        v = v.full_tensor()
+                    if local_rank == 0:
+                        v_bf16 = v.to(dtype=torch.bfloat16)
+                        v_target = v_bf16.to(device=target_device)
+                        tensor_list.append((k, v_target))
+                        del v_bf16
+                    else:
+                        del v
             del st
             torch.cuda.empty_cache()
             log_gpu_memory_usage('After del state_dict and empty_cache in sharding manager', logger=logger)
             param_count = sum([v.numel() for k, v in tensor_list])
+            trace_emit(
+                "point",
+                "sgl_sharding_weight_tensor_list_ready",
+                role=self.role,
+                extra={"param_count": param_count, **tensor_collection_summary("weight_tensor_list", [v for _, v in tensor_list])},
+            )
             print(f"param count: {param_count}; used {time.time() - start} seconds to prepare tensor list")
         if "rollout" in self.role and self.device_mesh.get_local_rank(1) == 0:
-            print("resuming memory occupation")
-            self.inference_engine.resume_memory_occupation()
-            print("resumed memory occupation")
+            with trace_phase("sglang_resume_memory_occupation", role=self.role, sync_cuda=True, reset_peak=True):
+                print("resuming memory occupation")
+                self.inference_engine.resume_memory_occupation()
+                print("resumed memory occupation")
         torch.cuda.synchronize()
 
         def tensor_loader():
@@ -165,19 +199,50 @@ class FSDPSGLShardingManager(BaseShardingManager):
                     done = True
                 else:
                     gpu_tensor_list = []
-                    for item, size in loader:
-                        gpu_tensor_list.append(item)
-                        count += size
-                        if count > self.exchange_size:
-                            break
-                    else:
+                    chunk_exhausted = True
+                    with trace_phase(
+                        "sgl_sharding_stage_weight_chunk_to_gpu",
+                        role=self.role,
+                        extra_start={"exchange_size": self.exchange_size},
+                        sync_cuda=True,
+                        reset_peak=True,
+                    ):
+                        for item, size in loader:
+                            gpu_tensor_list.append(item)
+                            count += size
+                            if count > self.exchange_size:
+                                chunk_exhausted = False
+                                break
+                    if chunk_exhausted:
                         done = True
                 print(f"got gpu_tensor_list {self.exchange_size=} {count=} {done=}")
+                trace_emit(
+                    "point",
+                    "sgl_sharding_weight_chunk_ready",
+                    role=self.role,
+                    extra={
+                        "loop_count": loop_count,
+                        "chunk_bytes": count,
+                        "done": done,
+                        **tensor_collection_summary("gpu_weight_chunk", [v for _, v in gpu_tensor_list]),
+                    },
+                )
 
             if self.role == "actor_rollout":
                 if local_rank == 0:
                     print("Using `update_weights_from_tensor`")
-                    self.inference_engine.update_weights_from_tensor(gpu_tensor_list)
+                    with trace_phase(
+                        "sglang_update_weights_from_tensor",
+                        role=self.role,
+                        extra_start=lambda: {
+                            "loop_count": loop_count,
+                            "done": done,
+                            **tensor_collection_summary("gpu_weight_chunk", [v for _, v in gpu_tensor_list]),
+                        },
+                        sync_cuda=True,
+                        reset_peak=True,
+                    ):
+                        self.inference_engine.update_weights_from_tensor(gpu_tensor_list)
                     del gpu_tensor_list
             else:
                 if self.role == "actor":
@@ -208,7 +273,17 @@ class FSDPSGLShardingManager(BaseShardingManager):
                             v = torch.empty(shape, dtype=dtype, device='cuda')
                             torch.distributed.broadcast(v, group_src=0, group=self.update_weight_pg)
                             tensor_list.append((k, v))
-                        self.inference_engine.update_weights_from_tensor(tensor_list)
+                        with trace_phase(
+                            "sglang_update_weights_from_tensor",
+                            role=self.role,
+                            extra_start=lambda: {
+                                "loop_count": loop_count,
+                                **tensor_collection_summary("received_weight_chunk", [v for _, v in tensor_list]),
+                            },
+                            sync_cuda=True,
+                            reset_peak=True,
+                        ):
+                            self.inference_engine.update_weights_from_tensor(tensor_list)
                         lst = [None]
                         torch.distributed.object_list(lst, group_src=0, group=self.update_weight_pg)
                         assert lst[0] is not None
@@ -233,7 +308,8 @@ class FSDPSGLShardingManager(BaseShardingManager):
     def __exit__(self, exc_type, exc_value, traceback):
         log_gpu_memory_usage('Before sglang offload in sharding manager', logger=logger)
         if self.device_mesh.get_local_rank(1) == 0 and "rollout" in self.role:
-            self.inference_engine.release_memory_occupation()
+            with trace_phase("sglang_release_memory_occupation", role=self.role, sync_cuda=True, reset_peak=True):
+                self.inference_engine.release_memory_occupation()
         log_gpu_memory_usage('After sglang offload in sharding manager', logger=logger)
 
         # self.module.to('cuda')
@@ -252,21 +328,30 @@ class FSDPSGLShardingManager(BaseShardingManager):
             torch.cuda.set_rng_state(self.torch_random_states)
 
     def preprocess_data(self, data: DataProto) -> DataProto:
-        data.batch = allgather_dict_tensors(
-            data.batch.contiguous(),
-            size=self.device_mesh.size(1),
-            group=self.device_mesh.get_group(1),
-            dim=0,
-        )
-        data.non_tensor_batch = all_gather_dict_non_tensors(
-            data.non_tensor_batch,
-            size=self.device_mesh.size(1),
-            group=self.device_mesh.get_group(1),
-        )
+        with trace_phase(
+            "sgl_sharding_preprocess_data",
+            role=self.role,
+            extra_start=lambda: dataproto_summary("input", data),
+            sync_cuda=True,
+            reset_peak=True,
+        ):
+            data.batch = allgather_dict_tensors(
+                data.batch.contiguous(),
+                size=self.device_mesh.size(1),
+                group=self.device_mesh.get_group(1),
+                dim=0,
+            )
+            data.non_tensor_batch = all_gather_dict_non_tensors(
+                data.non_tensor_batch,
+                size=self.device_mesh.size(1),
+                group=self.device_mesh.get_group(1),
+            )
+        trace_emit("point", "sgl_sharding_preprocess_data_done", role=self.role, extra=dataproto_summary("output", data))
 
         return data
 
     def postprocess_data(self, data: DataProto) -> DataProto:
+        trace_emit("point", "sgl_sharding_postprocess_data_begin", role=self.role, extra=dataproto_summary("input", data))
         # prevent nccl timeout
         torch.distributed.barrier()
         tp_size = self.device_mesh.size(1)
